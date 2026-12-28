@@ -1,0 +1,44 @@
+{
+  "config": {
+    "default": true,
+
+    // MD013 line-length: specs/plans wrap prose at ~90 and contain long
+    // tables, URLs, and code — not worth reflowing.
+    "MD013": false,
+
+    // MD024 no-duplicate-headings: plans repeat "## Resume State",
+    // "## Verification" shapes across sections.
+    "MD024": { "siblings_only": true },
+
+    // MD025 single-title: the M4–M9 plans deliberately carry a "# <Plan Title>"
+    // followed by "# M5 — The model enters the loop" section banners. That is
+    // the plan house style, not a structural error.
+    "MD025": false,
+
+    // MD033 inline HTML: <details>, <br>, <sub> appear in docs.
+    "MD033": false,
+
+    // MD028 no-blanks-blockquote: plans stack separate "> **For agentic workers:**"
+    // and "> **Staleness note:**" callouts; that's two blockquotes, not one broken one.
+    "MD028": false,
+
+    // MD041 first-line-heading: some fragments don't start with H1.
+    "MD041": false,
+
+    // MD029 ordered-list numbering: allow both "1. 1. 1." and "1. 2. 3.".
+    "MD029": { "style": "one_or_ordered" },
+
+    // MD060 table pipe padding: the corpus is consistently "| padded |" with
+    // "|---|---|" delimiter rows. markdownlint's default style-inference picks
+    // "compact" off the delimiter row and then flags all ~868 padded data
+    // pipes; pinning the style the docs actually use drops that to zero.
+    "MD060": { "style": "leading_and_trailing" }
+  },
+  // Copied from notes-manager; ignores adapted to ~/.claude. pre-commit only
+  // passes tracked files, so transcripts never reach it; this keeps a manual
+  // `markdownlint-cli2 "**/*.md"` out of the plugin caches.
+  "ignores": [
+    "plugins/**",
+    "**/node_modules/**"
+  ]
+}

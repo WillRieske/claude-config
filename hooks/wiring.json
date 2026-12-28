@@ -1,0 +1,110 @@
+{
+  "hooks": [
+    {
+      "name": "commit-gate",
+      "event": "PreToolUse",
+      "matcher": "Bash|PowerShell",
+      "command": "python3 ~/.claude/hooks/commit_gate.py",
+      "timeout": 1800,
+      "status": "active",
+      "aliases": [
+        "commit gate",
+        "commit_gate"
+      ]
+    },
+    {
+      "name": "push-gate",
+      "event": "PreToolUse",
+      "matcher": "Bash|PowerShell",
+      "command": "python3 ~/.claude/hooks/push_gate.py",
+      "timeout": 1800,
+      "status": "active",
+      "aliases": [
+        "push gate",
+        "push_gate"
+      ]
+    },
+    {
+      "name": "pytest-lock-guard",
+      "event": "PreToolUse",
+      "matcher": "Bash|PowerShell",
+      "command": "python3 ~/.claude/hooks/pytest_lock_guard.py",
+      "timeout": 10,
+      "status": "active",
+      "aliases": [
+        "pytest lock guard",
+        "pytest_lock_guard"
+      ]
+    },
+    {
+      "name": "repo-guard",
+      "event": "PreToolUse",
+      "matcher": "Bash|PowerShell",
+      "command": "python3 ~/.claude/hooks/repo_guard.py",
+      "timeout": 10,
+      "status": "active",
+      "aliases": [
+        "repo guard",
+        "repo_guard"
+      ]
+    },
+    {
+      "name": "task-output-limit",
+      "event": "PreToolUse",
+      "matcher": "Bash|PowerShell",
+      "command": "python3 ~/.claude/hooks/task_output_limit.py",
+      "timeout": 10,
+      "status": "active",
+      "aliases": [
+        "task output limit",
+        "task_output_limit",
+        "output limit"
+      ]
+    },
+    {
+      "name": "format-on-edit",
+      "event": "PostToolUse",
+      "matcher": "Edit|Write",
+      "command": "python3 ~/.claude/hooks/format_file.py",
+      "status": "active",
+      "aliases": [
+        "format on edit",
+        "format_file"
+      ]
+    },
+    {
+      "name": "doctor",
+      "event": "SessionStart",
+      "matcher": "startup",
+      "command": "python3 ~/.claude/hooks/doctor.py --session-start",
+      "timeout": 15,
+      "status": "active",
+      "aliases": [
+        "hook doctor"
+      ]
+    },
+    {
+      "name": "question-reoutput",
+      "event": "PreToolUse",
+      "matcher": "AskUserQuestion|mcp__ccd_turn__wrap_up",
+      "command": "python3 ~/.claude/hooks/question_reoutput.py",
+      "timeout": 10,
+      "status": "active",
+      "aliases": [
+        "question reoutput",
+        "question_reoutput"
+      ]
+    },
+    {
+      "name": "completion-verifier",
+      "event": "Stop",
+      "command": "python3 ~/.claude/hooks/verify_completion.py",
+      "status": "disabled",
+      "aliases": [
+        "completion-verifier",
+        "completion verifier",
+        "verify_completion"
+      ]
+    }
+  ]
+}

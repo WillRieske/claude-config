@@ -1,0 +1,161 @@
+name: CI
+
+# Actions are pinned by major tag (as in notes-manager), on purpose: they come from GitHub's
+# own organization. The gitleaks binary, a third-party download, is pinned by checksum.
+on:
+  push: # every branch and tag
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    timeout-minutes: 60
+    # Both test suites, the hook doctor, markdownlint and the hygiene hooks, through
+    # pre-commit. The private-terms hook exits 0 under CI=true only when there is no word
+    # list, which a CI runner never has. GitHub-hosted runners run steps as a normal user
+    # (not root), which the hooks suite needs: three sweep tests skip as root.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, python: "3.12" }
+          - { os: ubuntu-latest, python: "3.12" }
+          - { os: macos-latest, python: "3.12" }
+          - { os: ubuntu-latest, python: "3.11" } # the stated minimum
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install pre-commit and the test runner
+        # Pinned to the versions used locally (each needs Python 3.10+, so the 3.11 leg is
+        # covered); bump all three together, in one commit.
+        run: python -m pip install pre-commit==4.6.2 pytest==9.1.1 pytest-xdist==3.8.0
+      - name: Make python3 resolve (Windows)
+        # The hooks and pre-commit entries run `python3`; setup-python may provide only python.exe.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command python3 -ErrorAction SilentlyContinue)) {
+            $python = (Get-Command python).Source
+            Copy-Item $python (Join-Path (Split-Path $python) 'python3.exe')
+          }
+          python3 --version
+      - name: Link ~/.claude to the checkout (macOS, Linux)
+        # The doctor checks the hook scripts at their ~/.claude/hooks/... paths.
+        if: runner.os != 'Windows'
+        run: ln -s "$GITHUB_WORKSPACE" "$HOME/.claude"
+      - name: Link ~/.claude to the checkout (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: New-Item -ItemType Junction -Path "$HOME\.claude" -Target $env:GITHUB_WORKSPACE
+      - name: Git identity for the tests' scratch repos
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.invalid"
+      - name: The commit gate blocks a red commit (macOS, Linux)
+        # Spec success test 3, run on every push: the hook command as settings.json writes it,
+        # fed the payload Claude Code sends for `git commit`, against a scratch repo whose test
+        # fails (exit 2, "test failed") and then passes (exit 0).
+        if: runner.os != 'Windows'
+        run: |
+          R="$RUNNER_TEMP/gate-check"
+          git init -q -b main "$R"
+          mkdir -p "$R/.claude"
+          echo x > "$R/a.txt"
+          git -C "$R" add -A
+          payload=$(python3 -c 'import json, sys; print(json.dumps({"tool_name": "Bash", "tool_input": {"command": "git -C " + sys.argv[1] + " commit -m wip"}, "cwd": sys.argv[1]}))' "$R")
+          printf '%s\n' '{"test": [["python3", "-c", "import sys; sys.exit(1)"]]}' > "$R/.claude/gate.json"
+          red=0; printf '%s' "$payload" | python3 ~/.claude/hooks/commit_gate.py 2> red.log || red=$?
+          printf '%s\n' '{"test": [["python3", "-c", "pass"]]}' > "$R/.claude/gate.json"
+          green=0; printf '%s' "$payload" | python3 ~/.claude/hooks/commit_gate.py 2> green.log || green=$?
+          cat red.log green.log
+          if [ "$red" -ne 2 ] || ! grep -q "test failed" red.log || [ "$green" -ne 0 ]; then
+            echo "commit gate: red exit $red (want 2, \"test failed\"), green exit $green (want 0)" >&2
+            exit 1
+          fi
+      - name: pre-commit
+        env:
+          SKIP: gitleaks # the secrets job is CI's scan (development-methodology.md § Secret scanning)
+          PYTEST_ADDOPTS: -rs # list every skipped test and why, so a silent skip shows
+        # --verbose prints each hook's output, the test summaries and skip reasons included.
+        run: pre-commit run --all-files --show-diff-on-failure --verbose
+
+  secrets:
+    timeout-minutes: 15
+    # Full-history gitleaks scan on every run. It fails closed: gitleaks exits 0 with no
+    # findings on a folder that is not a repo, so exit 0 counts only with the guards below.
+    # It honors gitleaks:allow, as the pre-commit hook does; the export script's release
+    # check does not (SETUP.md § Gotchas says why).
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: "8.30.1" # bump both values together, in one commit
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+      NO_COLOR: "1" # gitleaks colors its log even when redirected
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history, every ref the clone has
+          persist-credentials: false
+      - name: Install pinned gitleaks
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "$tarball" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
+          echo "${GITLEAKS_SHA256}  ${tarball}" | sha256sum -c -
+          tar -xzf "$tarball" gitleaks
+          installed=$(./gitleaks version)
+          if [ "$installed" != "${GITLEAKS_VERSION}" ] && [ "$installed" != "v${GITLEAKS_VERSION}" ]; then
+            echo "gitleaks reports ${installed}, pinned ${GITLEAKS_VERSION}." >&2
+            exit 1
+          fi
+      - name: Scan full history
+        run: |
+          git rev-parse --is-inside-work-tree > /dev/null
+          test "$(git rev-list --all --count)" -gt 0
+          ./gitleaks git --redact --no-banner --exit-code 1 . 2> gitleaks.log \
+            || { cat gitleaks.log >&2; exit 1; }
+          cat gitleaks.log >&2
+          # Strip color codes first: in "\e[31mERR\e[0m" no \b falls before ERR.
+          plain=$(sed 's/\x1b\[[0-9;]*m//g' gitleaks.log)
+          # Same pattern as export_checks._LOG_ERROR (a test keeps them equal): a log level at
+          # the start of a line, after up to three words that are not level names, or gitleaks'
+          # own "Error:" line, never a word inside a quoted source line.
+          # grep exits 1 for "no match" and 2 for its own failure (-P refuses some locales):
+          # only 1 means the log has no error line.
+          rc=0
+          grep -Pq '^(?:(?!(?:ERR|FTL|WRN|INF|DBG|TRC)(?:\s|$))\S+\s+){0,3}(?:ERR|FTL)(?:\s|$)|^Error:' <<< "$plain" || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            echo "gitleaks logged an error; the scan is not trusted." >&2
+            exit 1
+          fi
+          if [ "$rc" -ne 1 ]; then
+            echo "grep failed (exit $rc) while reading the gitleaks log; the scan is not trusted." >&2
+            exit 1
+          fi
+          if ! grep -Eq '(^|[[:space:]])[1-9][0-9]* commits scanned' <<< "$plain"; then
+            echo "gitleaks reported no commits scanned; the scan is not trusted." >&2
+            exit 1
+          fi
+
+  version:
+    timeout-minutes: 5
+    # Release tags only: the tag must name the version VERSION holds.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Tag matches VERSION
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match VERSION ${version}." >&2
+            exit 1
+          fi

@@ -1,0 +1,99 @@
+# Hook runner for the ~/.claude config repo. Replaces the old hand-rolled
+# githooks/pre-commit. Tool versions match notes-manager's so both repos lint alike.
+#
+# One-time setup per clone (pre-commit refuses to install while core.hooksPath is set):
+#   uv tool install pre-commit
+#   git config --unset core.hooksPath
+#   pre-commit install --hook-type pre-commit --hook-type commit-msg
+#
+# No ruff/mypy here on purpose: ~/.claude has no pyproject.toml, and adding one would
+# make the commit gate's auto-detect treat this repo as a Python project.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: end-of-file-fixer
+        # Claude Code rewrites these itself without a final newline; fixing them
+        # would just churn on every settings change.
+        exclude: ^(settings\.json|plugins/.*\.json|docs/superpowers/reviews/.*/manifest\.json)$
+      - id: trailing-whitespace
+      - id: check-yaml
+      - id: check-json
+      - id: check-merge-conflict
+  - repo: https://github.com/jorisroovers/gitlint
+    rev: v0.19.1
+    hooks:
+      - id: gitlint
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: v0.23.2
+    hooks:
+      - id: markdownlint-cli2
+  - repo: local
+    hooks:
+      # Reminds an agent to have tooling changes reviewed (a skill, command, hook, lib or
+      # workflow file, or this file) before committing them. Stops once, then passes after
+      # `lib/review_reminder.py record`. Does nothing outside Claude Code (CLAUDECODE=1) and in CI.
+      # Placed after the fixing hooks (they change file ids) and before the suites, with
+      # fail_fast so a blocked commit does not wait for them. always_run: pre-commit leaves
+      # deleted files out of its list, so a commit that only deletes one would skip a files:
+      # filter; the script reads the staged paths itself and decides.
+      - id: review-reminder
+        name: review reminder (agent commits to tooling)
+        entry: python3 lib/review_reminder.py check
+        language: system
+        pass_filenames: false
+        always_run: true
+        fail_fast: true
+      # The suites import their modules as top-level names, so each one needs its own
+      # directory on sys.path. -o pythonpath does that without cd-ing into it.
+      # -n auto (pytest-xdist 3.8.0): no testmon here, because pre-commit is this repo's only gate.
+      # --capture=sys, in both suites: with pytest's default capture, starting the -n workers from
+      # Claude Code's shell can crash with WinError 6 before any test runs (5 of 6 short runs, against
+      # 0 of 6 with sys, 2026-12-22). Output of a program that a test starts and does not capture
+      # may then be missing from a failure report.
+      # --dist loadgroup keeps the tests marked xdist_group (test_task_output_processes.py) on one worker.
+      - id: hooks-tests
+        name: hooks/ test suite
+        entry: python3 -m pytest hooks/tests -q -o pythonpath=hooks -p no:cacheprovider -n auto --dist loadgroup --capture=sys
+        language: system
+        pass_filenames: false
+        files: ^hooks/
+      - id: hooks-doctor
+        name: hook wiring doctor
+        entry: python3 hooks/doctor.py --static
+        language: system
+        pass_filenames: false
+        files: ^(settings\.json|hooks/|skills/|commands/|README\.md|development-methodology\.md)
+      - id: lib-tests
+        name: lib/ test suite
+        # -n auto also avoids WinError 6 and 50 inside the tests: run serially from Claude Code's
+        # shell, pytest's default capture leaves a dead stdin handle, and every test that starts a
+        # program fails (2026-12-22). The workers' own start needs --capture=sys, as above.
+        entry: python3 -m pytest lib/tests -q -o pythonpath=lib -p no:cacheprovider -n auto --capture=sys
+        language: system
+        pass_filenames: false
+        files: ^lib/
+      # Warn-only: lists status/checkbox contradictions in the docs tree on every
+      # commit that touches it, never blocks. --exit-zero makes the helper exit 0
+      # even when it finds no tree or fails; verbose: true shows the output even
+      # though the hook passes.
+      - id: organize-docs-report
+        name: organize-docs warnings (warn only)
+        entry: python3 lib/organize_docs.py docs/superpowers --report --exit-zero
+        language: system
+        pass_filenames: false
+        verbose: true
+        files: ^docs/superpowers/
+      # Private words: staged files on the export list must not hold any entry of
+      # private-terms.txt or of public-export.json's term sources. Under CI=true it exits 0
+      # only when there is no word list. If a term source can't load, see hooks/README.md.
+      - id: private-terms
+        name: private words (staged files to be published)
+        entry: python3 lib/private_terms.py
+        language: system
+        require_serial: true
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        entry: gitleaks git --pre-commit --staged --redact --no-banner
+        language: system
+        pass_filenames: false

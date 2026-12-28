@@ -1,0 +1,10 @@
+# Words that must never appear in a file published from this repo.
+# Copy this file to private-terms.txt (git-ignored) and put your own words in it.
+# One term per line; "#" starts a comment. Matching ignores case and apostrophes, and reads
+# any other run of punctuation (dashes, dots, slashes, backslashes) as one space, so a path
+# matches with forward slashes, backslashes or JSON-escaped backslashes alike. A term of
+# several words also matches its joined spelling (GraceChapel, gracechapel, my_GraceChapel.md).
+# A term made of very short words can match ordinary text when joined, so prefer longer ones.
+exampleuser
+example.person@example.com
+C:/Users/exampleuser

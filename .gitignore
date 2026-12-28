@@ -1,0 +1,59 @@
+# Denylist-by-default: ignore everything under ~/.claude, then re-include only
+# the hand-authored customization. New runtime junk that Claude Code drops in
+# here (caches, transcripts, telemetry) is ignored automatically — nothing
+# lands in the repo unless it is explicitly re-included below.
+
+/*
+
+# --- re-included: hand-authored config & tooling ---------------------------
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/SETUP.md
+!/settings.json
+!/CLAUDE.md
+!/development-methodology.md
+!/memory/
+!/.pre-commit-config.yaml
+!/.gitlint
+!/.markdownlint-cli2.jsonc
+!/hooks/
+!/skills/
+!/commands/
+!/workflows/
+!/lib/
+!/public-export.json
+!/private-terms.example.txt
+!/VERSION
+!/LICENSE
+!/.github/
+!/docs/
+!/.claude/
+/.claude/*
+!/.claude/runs.json
+
+# --- projects/: auto-memory only, never session transcripts ---------------
+!/projects/
+/projects/*/*
+!/projects/*/memory/
+
+# --- plugins/: only the small declarative manifests, never the caches -----
+!/plugins/
+/plugins/*
+!/plugins/installed_plugins.json
+!/plugins/known_marketplaces.json
+!/plugins/config.json
+
+# --- generated junk inside the re-included dirs --------------------------
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# --- never, under any circumstances --------------------------------------
+private-terms.txt
+.credentials.json
+*.credentials.json
+mcp-needs-auth-cache.json
